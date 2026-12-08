@@ -121,6 +121,71 @@ LIFETIME_CHECK_CXXFLAGS := \
 endif
 
 # -----------------------------------------------------------------------------
+# AddressSanitizer for debug builds (default on)
+# -----------------------------------------------------------------------------
+
+WITH_ASAN ?= 1
+ASAN_CXXFLAGS ?= -fsanitize=address -fno-omit-frame-pointer -fsanitize-address-use-after-scope
+ASAN_LDFLAGS ?= -fsanitize=address
+
+ifeq ($(WITH_ASAN),1)
+DEBUG_ASAN_CXXFLAGS := $(ASAN_CXXFLAGS)
+DEBUG_ASAN_LDFLAGS := $(ASAN_LDFLAGS)
+else
+DEBUG_ASAN_CXXFLAGS :=
+DEBUG_ASAN_LDFLAGS :=
+endif
+
+# -----------------------------------------------------------------------------
+# Valgrind test runner (default on)
+# -----------------------------------------------------------------------------
+
+WITH_VALGRIND ?= 1
+VALGRIND ?= valgrind
+VALGRIND_FLAGS ?= \
+	--quiet \
+	--leak-check=full \
+	--show-reachable=no \
+	--track-origins=yes \
+	--num-callers=30 \
+	--trace-children=no \
+	--error-exitcode=1
+
+# Valgrind writes vgcore.<pid> when the test process terminates via a
+# core-dumping signal. Suppress core files for Valgrind runs. TEST_RUNNER is
+# recursive so projects may override VALGRIND/VALGRIND_FLAGS after the include.
+ifeq ($(WITH_VALGRIND),1)
+TEST_RUNNER_SETUP = ulimit -c 0;
+TEST_RUNNER = $(VALGRIND) $(VALGRIND_FLAGS)
+else
+TEST_RUNNER_SETUP =
+TEST_RUNNER =
+endif
+
+# ASan-instrumented binaries must not run under Valgrind (shadow-memory false
+# positives), so debug test runs drop Valgrind when ASan is enabled. Release
+# test runs keep Valgrind, which still covers uninitialized-memory reads that
+# ASan does not detect.
+ifeq ($(WITH_ASAN),1)
+DEBUG_TEST_RUNNER_SETUP =
+DEBUG_TEST_RUNNER =
+DEBUG_TEST_CHECK =
+else
+DEBUG_TEST_RUNNER_SETUP = $(TEST_RUNNER_SETUP)
+DEBUG_TEST_RUNNER = $(TEST_RUNNER)
+DEBUG_TEST_CHECK = check-valgrind
+endif
+
+.PHONY: check-valgrind
+ifeq ($(WITH_VALGRIND),1)
+check-valgrind:
+	command -v "$(VALGRIND)" >/dev/null
+else
+check-valgrind:
+	@:
+endif
+
+# -----------------------------------------------------------------------------
 # el1 consumer support, including Jenkins RPM bootstrap
 # -----------------------------------------------------------------------------
 
@@ -322,7 +387,7 @@ $$(RELEASE_DIR)/obj/$(1)/%.o: %.cpp $$(PROJECT_HEADERS) $$(STD_PROJECT_MAKEFILES
 $$(DEBUG_DIR)/obj/$(1)/%.o: %.cpp $$(PROJECT_HEADERS) $$(STD_PROJECT_MAKEFILES) $$(EL1_BUILD_DEPS)
 	@mkdir -p "$$(@D)"
 	$$(CXX) $$(PROJECT_CPPFLAGS) $$(EL1_CPPFLAGS) $$(CPPFLAGS) $$(PROGRAM_$(1)_CPPFLAGS) \
-		$$(COMMON_CXXFLAGS) $$(DEBUG_CXXFLAGS) $$(EXE_CXXFLAGS) $$(PACKAGE_CXXFLAGS) \
+		$$(COMMON_CXXFLAGS) $$(DEBUG_CXXFLAGS) $$(DEBUG_ASAN_CXXFLAGS) $$(EXE_CXXFLAGS) $$(PACKAGE_CXXFLAGS) \
 		$$(VERSION_CXXFLAGS) $$(PROGRAM_$(1)_CXXFLAGS) -MMD -MP -c -o "$$@" "$$<"
 
 $$(PROGRAM_$(1)_RELEASE_FILE): $$(PROGRAM_$(1)_RELEASE_OBJECTS) $$(EL1_LIBRARY_FILE)
@@ -334,7 +399,7 @@ $$(PROGRAM_$(1)_RELEASE_FILE): $$(PROGRAM_$(1)_RELEASE_OBJECTS) $$(EL1_LIBRARY_F
 
 $$(PROGRAM_$(1)_DEBUG_FILE): $$(PROGRAM_$(1)_DEBUG_OBJECTS) $$(EL1_LIBRARY_FILE)
 	@mkdir -p "$$(@D)"
-	$$(CXX) $$(EL1_LDFLAGS) $$(COMMON_LDFLAGS) $$(DEBUG_CXXFLAGS) $$(EXE_CXXFLAGS) \
+	$$(CXX) $$(EL1_LDFLAGS) $$(COMMON_LDFLAGS) $$(DEBUG_CXXFLAGS) $$(DEBUG_ASAN_LDFLAGS) $$(EXE_CXXFLAGS) \
 		$$(PROGRAM_$(1)_LDFLAGS) -o "$$@" $$(PROGRAM_$(1)_DEBUG_OBJECTS) \
 		$$(PROGRAM_LINK_COMMON) $$(PROGRAM_$(1)_LDLIBS)
 	$$(if $$(strip $$(PROGRAM_$(1)_VERIFY_ARGS)),$$(RUN_ENV) "$$@" $$(PROGRAM_$(1)_VERIFY_ARGS),@:)
@@ -365,7 +430,7 @@ $$(RELEASE_DIR)/test/$(1)/%.o: %.cpp $$(PROJECT_HEADERS) $$(STD_PROJECT_MAKEFILE
 $$(DEBUG_DIR)/test/$(1)/%.o: %.cpp $$(PROJECT_HEADERS) $$(STD_PROJECT_MAKEFILES) $$(EL1_BUILD_DEPS)
 	@mkdir -p "$$(@D)"
 	$$(CXX) $$(PROJECT_CPPFLAGS) $$(EL1_CPPFLAGS) $$(CPPFLAGS) $$(TEST_$(1)_CPPFLAGS) \
-		$$(COMMON_CXXFLAGS) $$(DEBUG_CXXFLAGS) $$(TEST_CXXFLAGS) $$(EXE_CXXFLAGS) \
+		$$(COMMON_CXXFLAGS) $$(DEBUG_CXXFLAGS) $$(DEBUG_ASAN_CXXFLAGS) $$(TEST_CXXFLAGS) $$(EXE_CXXFLAGS) \
 		$$(PACKAGE_CXXFLAGS) $$(VERSION_CXXFLAGS) $$(TEST_$(1)_GTEST_CPPFLAGS) \
 		$$(TEST_$(1)_CXXFLAGS) -MMD -MP -c -o "$$@" "$$<"
 
@@ -377,7 +442,7 @@ $$(TEST_$(1)_RELEASE_FILE): $$(TEST_$(1)_RELEASE_OBJECTS) $$(TEST_$(1)_GTEST_DEP
 
 $$(TEST_$(1)_DEBUG_FILE): $$(TEST_$(1)_DEBUG_OBJECTS) $$(TEST_$(1)_GTEST_DEPS) $$(EL1_LIBRARY_FILE)
 	@mkdir -p "$$(@D)"
-	$$(CXX) $$(EL1_LDFLAGS) $$(COMMON_LDFLAGS) $$(DEBUG_CXXFLAGS) $$(EXE_CXXFLAGS) \
+	$$(CXX) $$(EL1_LDFLAGS) $$(COMMON_LDFLAGS) $$(DEBUG_CXXFLAGS) $$(DEBUG_ASAN_LDFLAGS) $$(EXE_CXXFLAGS) \
 		$$(TEST_$(1)_LDFLAGS) -o "$$@" $$(filter-out $$(EL1_LIBRARY_FILE) $$(GTEST_LIB) $$(GTEST_MAIN_LIB),$$^) \
 		$$(TEST_LINK_COMMON) $$(TEST_$(1)_GTEST_LDLIBS) $$(TEST_$(1)_LDLIBS)
 
@@ -393,11 +458,11 @@ test:
 	$(MAKE) --no-print-directory test-release
 	$(MAKE) --no-print-directory test-debug
 
-test-release: release build-tests-release $(TEST_RELEASE_EXTRA_TARGET)
+test-release: check-valgrind release build-tests-release $(TEST_RELEASE_EXTRA_TARGET)
 	set -e; $(foreach id,$(TEST_IDS),$(RUN_ENV) $(TEST_RUNNER) "$(TEST_$(id)_RELEASE_FILE)" $(TEST_$(id)_ARGS);)
 
-test-debug: debug build-tests-debug $(TEST_DEBUG_EXTRA_TARGET)
-	set -e; $(foreach id,$(TEST_IDS),$(RUN_ENV) $(TEST_RUNNER) "$(TEST_$(id)_DEBUG_FILE)" $(TEST_$(id)_ARGS);)
+test-debug: $(DEBUG_TEST_CHECK) debug build-tests-debug $(TEST_DEBUG_EXTRA_TARGET)
+	set -e; $(foreach id,$(TEST_IDS),$(RUN_ENV) $(DEBUG_TEST_RUNNER) "$(TEST_$(id)_DEBUG_FILE)" $(TEST_$(id)_ARGS);)
 endif
 
 clean:

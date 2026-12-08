@@ -36,6 +36,15 @@ include. Variables that are intentionally extended after the include, such as
 - `USE_EL1=1`: local/system `el1` discovery, version detection, rebuild stamp,
   and Jenkins `EL1_RPM_DIR` bootstrap support.
 - `WITH_GTEST=1`: shared GoogleTest CMake bootstrap.
+- `WITH_ASAN=1` (default): debug builds are AddressSanitizer-instrumented via
+  `DEBUG_ASAN_CXXFLAGS`/`DEBUG_ASAN_LDFLAGS` (`ASAN_CXXFLAGS`/`ASAN_LDFLAGS`
+  overridable before the include). Because ASan binaries produce false
+  positives under Valgrind, debug test runs use `DEBUG_TEST_RUNNER` (empty when
+  ASan is on) instead of `TEST_RUNNER`.
+- `WITH_VALGRIND=1` (default): test runs execute under Valgrind via
+  `TEST_RUNNER` (`VALGRIND`/`VALGRIND_FLAGS` overridable, lazily expanded so
+  they may also be set after the include); `check-valgrind` verifies the tool
+  exists. Valgrind still covers uninitialized-memory reads that ASan misses.
 - `RPM_PACKAGE_IDS`: parameter-driven `easy-rpm`, deploy and optional generic CI
   handling.
 
