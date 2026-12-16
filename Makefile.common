@@ -30,9 +30,51 @@ CI_JUNIT_XML ?= $(CI_DIR)/junit.xml
 RPM_OUT_DIR ?= .
 KEYID ?= BE5096C665CA4595AF11DAB010CD9FF74E4565ED
 
+# -----------------------------------------------------------------------------
+# Git facts handed over by the CI driver
+# -----------------------------------------------------------------------------
+
+# CI builds run in a workspace restored from a source stash, which does not
+# hand over a usable git repository.
+# std-jenkins-lib runCxxMatrix runs git once on the checkout node and hands the
+# facts over in $(STD_GIT_INFO_DIR): git.mk (included here), files.txt (the
+# tracked file list) and submodules.txt. STD_GIT_INFO_DIR is owned by the CI
+# driver and is passed on the make command line - do not set it in a project
+# makefile; local builds keep the default and fall back to a real repository.
+STD_GIT_INFO_DIR ?= std-gitinfo
+STD_GIT_INFO_FILE ?= $(STD_GIT_INFO_DIR)/git.mk
+STD_GIT_INFO_FILES ?= $(STD_GIT_INFO_DIR)/files.txt
+
+# Included only if present. Its values behave like ordinary makefile assignments,
+# so a PACKAGE_VERSION/RPM_VERSION given on the command line still wins.
+-include $(STD_GIT_INFO_FILE)
+
+# Source files tracked by git: `git ls-files` inside a repository, the list
+# captured at checkout otherwise. std_tracked_source_files additionally drops
+# entries that are not plain files (submodule paths, gitlinks). Use these instead
+# of shelling out to git yourself: a CI build workspace has no repository.
+define std_tracked_files
+$(shell if [ -f "$(STD_GIT_INFO_FILES)" ]; then cat "$(STD_GIT_INFO_FILES)"; else git ls-files 2>/dev/null; fi)
+endef
+
+define std_tracked_source_files
+$(shell if [ -f "$(STD_GIT_INFO_FILES)" ]; then cat "$(STD_GIT_INFO_FILES)"; else git ls-files 2>/dev/null; fi | while IFS= read -r std_tracked_file; do [ -f "$$std_tracked_file" ] && printf '%s\n' "$$std_tracked_file"; done)
+endef
+
 EASY_RPM ?= easy-rpm.sh
 DEPLOY_RPM ?= deploy-rpm.sh
+
+# The RPM/deploy clean requirement cannot be re-checked in a workspace that has
+# no repository, so the verdict recorded at checkout decides: 'true' skips the
+# check, 'false' fails it with an explicit reason, and unset (plain local build
+# inside a repository) keeps using ensure-git-clean.sh.
+ifeq ($(strip $(GIT_IS_CLEAN)),true)
+ENSURE_GIT_CLEAN := @:
+else ifeq ($(strip $(GIT_IS_CLEAN)),false)
+ENSURE_GIT_CLEAN := @printf 'ERROR: the source tree handed over at checkout was not clean; refusing to build versioned RPMs\n' && false
+else
 ENSURE_GIT_CLEAN ?= ensure-git-clean.sh
+endif
 
 CPPFLAGS ?=
 CXXFLAGS ?=
@@ -90,11 +132,17 @@ AUTOMATIC_GIT_VERSION := $(strip $(shell \
 PACKAGE_VERSION ?= $(if $(RPM_VERSION),$(RPM_VERSION),$(AUTOMATIC_GIT_VERSION))
 PACKAGE_VERSION := $(strip $(PACKAGE_VERSION))
 ifeq ($(PACKAGE_VERSION),)
-$(error unable to determine PACKAGE_VERSION; set PACKAGE_VERSION/RPM_VERSION explicitly or build inside a Git repository)
+$(error unable to determine PACKAGE_VERSION; set PACKAGE_VERSION/RPM_VERSION explicitly, build inside a Git repository, or build a source tree handed over by std-jenkins-lib (which includes $(STD_GIT_INFO_FILE)))
 endif
 VERSION ?= Version $(PACKAGE_VERSION)
 else
+ifeq ($(strip $(PACKAGE_VERSION)),)
 VERSION ?= *DEVELOPMENT SNAPSHOT*
+else
+# A handed-over or explicit PACKAGE_VERSION is a better version string than the
+# development placeholder, even when the project does not ask for git versions.
+VERSION ?= Version $(PACKAGE_VERSION)
+endif
 endif
 
 # -----------------------------------------------------------------------------

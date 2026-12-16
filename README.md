@@ -26,6 +26,24 @@ Project-specific targets and additional prerequisites may be defined after the
 include. Variables that are intentionally extended after the include, such as
 `LDLIBS`, are referenced lazily by the generated rules.
 
+## Git facts without a repository
+
+CI build workspaces are restored from a Jenkins source stash, which does not
+hand over a usable `.git`. `std-jenkins-lib`'s `runCxxMatrix` therefore runs git
+once on the checkout node and hands the facts over to every build node:
+
+- `$(STD_GIT_INFO_DIR)/git.mk` is included automatically (silently skipped when
+  absent) and provides `PACKAGE_VERSION`, `GIT_COMMIT*` and `GIT_IS_CLEAN`.
+- `$(STD_GIT_INFO_DIR)/files.txt` is the tracked file list, used by
+  `std_tracked_files`/`std_tracked_source_files` instead of shelling out to
+  `git ls-files` (which projects need for `RPM_<id>_SOURCE_FILES`).
+- `GIT_IS_CLEAN` decides what `RPM_<id>_REQUIRE_CLEAN := 1` and `deploy` do:
+  `true` skips `$(ENSURE_GIT_CLEAN)`, `false` fails it with an explicit reason,
+  unset (a local build inside a repository) keeps using `ensure-git-clean.sh`.
+
+Do not set `STD_GIT_INFO_DIR` in a project makefile: it is owned by the CI
+driver and passed on the make command line.
+
 ## Profiles and shared facilities
 
 - `STD_PROFILE=cxx-apps`: parameter-driven release/debug executables and tests.
