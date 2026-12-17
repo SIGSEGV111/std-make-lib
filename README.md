@@ -58,12 +58,7 @@ driver and passed on the make command line.
   `DEBUG_ASAN_CXXFLAGS`/`DEBUG_ASAN_LDFLAGS` (`ASAN_CXXFLAGS`/`ASAN_LDFLAGS`
   overridable before the include). Because ASan binaries produce false
   positives under Valgrind, debug test runs use `DEBUG_TEST_RUNNER` (empty when
-  ASan is on) instead of `TEST_RUNNER`. All runs of ASan binaries get
-  `ASAN_OPTIONS=detect_leaks=$(WITH_LSAN)` prepended through `RUN_ENV`;
-  `WITH_LSAN` defaults to an automatic probe (LeakSanitizer needs ptrace, which
-  is unavailable in some build containers/agents, e.g. the riscv64 Jenkins
-  agent, where it would abort even leak-free processes) and can be forced with
-  `WITH_LSAN=1`/`WITH_LSAN=0`.
+  ASan is on) instead of `TEST_RUNNER`.
 - `WITH_VALGRIND=1` (default): test runs execute under Valgrind via
   `TEST_RUNNER` (`VALGRIND`/`VALGRIND_FLAGS` overridable, lazily expanded so
   they may also be set after the include); `check-valgrind` verifies the tool
