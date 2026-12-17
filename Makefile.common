@@ -179,9 +179,19 @@ ASAN_LDFLAGS ?= -fsanitize=address
 ifeq ($(WITH_ASAN),1)
 DEBUG_ASAN_CXXFLAGS := $(ASAN_CXXFLAGS)
 DEBUG_ASAN_LDFLAGS := $(ASAN_LDFLAGS)
+# LeakSanitizer stops the world at process exit through ptrace. Where ptrace
+# is unavailable (containers without CAP_SYS_PTRACE, a restrictive yama
+# ptrace_scope, or a tracer such as strace/gdb attached) it aborts even leak-free
+# processes with a fatal error, which fails smoke runs and debug tests on such
+# build agents. Probe once per make run whether LSan can run in this environment
+# and disable leak detection automatically when it cannot; force a decision with
+# WITH_LSAN=1 or WITH_LSAN=0 on the make command line or in the environment.
+WITH_LSAN ?= $(shell std_lsan_probe_dir=$$(mktemp -d); trap 'rm -rf "$$std_lsan_probe_dir"' EXIT; printf 'int main(){return 0;}\n' > "$$std_lsan_probe_dir/probe.cpp"; if $(CXX) -fsanitize=address -o "$$std_lsan_probe_dir/probe" "$$std_lsan_probe_dir/probe.cpp" >/dev/null 2>&1 && "$$std_lsan_probe_dir/probe" >/dev/null 2>&1; then printf '1'; else printf '0'; fi)
+STD_ASAN_RUN_ENV := ASAN_OPTIONS="detect_leaks=$(WITH_LSAN)$${ASAN_OPTIONS:+:$${ASAN_OPTIONS}}"
 else
 DEBUG_ASAN_CXXFLAGS :=
 DEBUG_ASAN_LDFLAGS :=
+STD_ASAN_RUN_ENV :=
 endif
 
 # -----------------------------------------------------------------------------
@@ -397,7 +407,7 @@ PROGRAM_IDS ?= MAIN
 TEST_IDS ?=
 PROGRAM_LINK_COMMON ?= $(EL1_LDLIBS) $(PACKAGE_LDLIBS) $(EXEFLAGS)
 TEST_LINK_COMMON ?= $(EL1_LDLIBS) $(PACKAGE_LDLIBS) $(EXEFLAGS)
-RUN_ENV ?= $(EL1_RUN_ENV)
+RUN_ENV ?= $(EL1_RUN_ENV) $(STD_ASAN_RUN_ENV)
 
 std_program_release_file = $(RELEASE_DIR)/$(PROGRAM_$(1)_NAME)
 std_program_debug_file = $(DEBUG_DIR)/$(PROGRAM_$(1)_NAME)
