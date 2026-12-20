@@ -53,7 +53,15 @@ driver and passed on the make command line.
 - `STD_PROFILE=package-only`: RPM/deploy helpers without C++ build rules.
 - `USE_EL1=1`: local/system `el1` discovery, version detection, rebuild stamp,
   and Jenkins `EL1_RPM_DIR` bootstrap support.
-- `WITH_GTEST=1`: shared GoogleTest CMake bootstrap.
+- `WITH_GTEST=1`: shared GoogleTest CMake bootstrap. GoogleTest is bundled as
+  this repository's `submodules/googletest` submodule and the default
+  `GTEST_SOURCE_DIR` points at it, so projects need no googletest submodule of
+  their own (clone with `--recursive`); override `GTEST_SOURCE_DIR` to use a
+  different copy.
+- LLVM source-based coverage: `LLVM_PROFILE_FILE` defaults to
+  `$(OUT_DIR)/default.profraw`, so instrumented binaries keep their
+  `default.profraw` inside the git-ignored build tree instead of the project
+  root.
 - `WITH_ASAN=1` (default): debug builds are AddressSanitizer-instrumented via
   `DEBUG_ASAN_CXXFLAGS`/`DEBUG_ASAN_LDFLAGS` (`ASAN_CXXFLAGS`/`ASAN_LDFLAGS`
   overridable before the include). Because ASan binaries produce false

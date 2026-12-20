@@ -6,6 +6,7 @@ ifndef STD_MAKE_LIB_INCLUDED
 STD_MAKE_LIB_INCLUDED := 1
 STD_MAKE_LIB_VERSION := 1.0.0
 STD_MAKEFILE := $(lastword $(MAKEFILE_LIST))
+STD_MAKE_LIB_DIR ?= $(patsubst %/,%,$(dir $(STD_MAKEFILE)))
 STD_PROJECT_MAKEFILES := $(MAKEFILE_LIST)
 
 .DEFAULT_GOAL := all
@@ -29,6 +30,12 @@ CI_RPM_DIR ?= $(CI_DIR)/rpm
 CI_JUNIT_XML ?= $(CI_DIR)/junit.xml
 RPM_OUT_DIR ?= .
 KEYID ?= BE5096C665CA4595AF11DAB010CD9FF74E4565ED
+
+# LLVM source-based coverage: instrumented binaries write default.profraw into
+# the process working directory unless LLVM_PROFILE_FILE is set. Keep those
+# profiles inside the build tree (projects git-ignore GEN_DIR) instead of the
+# project root. Recipes may override per command; an environment value wins.
+export LLVM_PROFILE_FILE ?= $(abspath $(OUT_DIR))/default.profraw
 
 # -----------------------------------------------------------------------------
 # Git facts handed over by the CI driver
@@ -366,7 +373,10 @@ endif
 # -----------------------------------------------------------------------------
 
 WITH_GTEST ?= 0
-GTEST_SOURCE_DIR ?= submodules/googletest
+# GoogleTest is bundled as this repository's own submodule, so projects need no
+# googletest submodule of their own (clone with --recursive). Override to use a
+# different copy.
+GTEST_SOURCE_DIR ?= $(STD_MAKE_LIB_DIR)/submodules/googletest
 GTEST_LIB ?= $(GTEST_DIR)/lib/libgtest.a
 GTEST_MAIN_LIB ?= $(GTEST_DIR)/lib/libgtest_main.a
 GTEST_INCLUDE ?= -I$(GTEST_SOURCE_DIR)/googletest/include
