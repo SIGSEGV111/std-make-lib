@@ -544,10 +544,11 @@ COVERAGE_PROFDATA := $(COVERAGE_DIR)/coverage.profdata
 COVERAGE_LCOV := $(COVERAGE_DIR)/coverage.lcov
 CI_COVERAGE_LCOV ?= $(CI_DIR)/coverage.lcov
 # Regex of source paths excluded from coverage reports (bundled submodules,
-# external headers, test files, hardware-bound TUs). Bare regex without
-# quotes - the recipes add shell quoting. Projects refine this before the
-# include.
-STD_COVERAGE_IGNORE ?= googletest|/submodules/
+# external headers such as the bootstrapped el1 RPM headers at
+# gen/el1-rpm/usr/include/el1, test files, hardware-bound TUs). Bare regex
+# without quotes - the recipes add shell quoting. Projects refine this before
+# the include.
+STD_COVERAGE_IGNORE ?= googletest|/submodules/|usr/include/el1|include/el1/
 # Optional gate: when set (e.g. 80), coverage-export fails when line or branch
 # coverage of the instrumented test binaries drops below this percentage.
 STD_COVERAGE_MIN_PERCENT ?=
