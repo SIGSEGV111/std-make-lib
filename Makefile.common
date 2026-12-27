@@ -31,11 +31,12 @@ CI_JUNIT_XML ?= $(CI_DIR)/junit.xml
 RPM_OUT_DIR ?= .
 KEYID ?= BE5096C665CA4595AF11DAB010CD9FF74E4565ED
 
-# LLVM source-based coverage: instrumented binaries write default.profraw into
-# the process working directory unless LLVM_PROFILE_FILE is set. Keep those
+# LLVM source-based coverage: instrumented binaries write default-<pid>.profraw
+# into the process working directory unless LLVM_PROFILE_FILE is set. Keep those
 # profiles inside the build tree (projects git-ignore GEN_DIR) instead of the
 # project root. Recipes may override per command; an environment value wins.
-export LLVM_PROFILE_FILE ?= $(abspath $(OUT_DIR))/default.profraw
+# %p keeps profiles of parallel/sequential test binaries from clobbering each other.
+export LLVM_PROFILE_FILE ?= $(abspath $(OUT_DIR))/default-%p.profraw
 
 # -----------------------------------------------------------------------------
 # Git facts handed over by the CI driver
@@ -523,6 +524,68 @@ test-debug: $(DEBUG_TEST_CHECK) debug build-tests-debug $(TEST_DEBUG_EXTRA_TARGE
 	set -e; $(foreach id,$(TEST_IDS),$(RUN_ENV) $(DEBUG_TEST_RUNNER) "$(TEST_$(id)_DEBUG_FILE)" $(TEST_$(id)_ARGS);)
 endif
 
+# -----------------------------------------------------------------------------
+# LLVM source-based coverage (default on whenever the profile has tests)
+#
+# Test binaries are instrumented with -fprofile-instr-generate -fcoverage-mapping
+# unless WITH_COVERAGE=0. Profiles land in $(OUT_DIR) via LLVM_PROFILE_FILE above.
+# `make coverage` runs the release tests and prints a line+branch report plus an
+# LCOV export; `make ci` additionally copies a normalized LCOV file to
+# $(CI_COVERAGE_LCOV) = gen/jenkins/coverage.lcov, which std-jenkins-lib's
+# runCxxMatrix publishes to the Jenkins dashboard (recordCoverage LCOV).
+# -----------------------------------------------------------------------------
+WITH_COVERAGE ?= $(if $(strip $(TEST_IDS)),1,0)
+COVERAGE_CXXFLAGS ?= -fprofile-instr-generate -fcoverage-mapping
+COVERAGE_LDFLAGS ?= -fprofile-instr-generate
+LLVM_PROFDATA ?= llvm-profdata
+LLVM_COV ?= llvm-cov
+COVERAGE_DIR ?= $(OUT_DIR)/coverage
+COVERAGE_PROFDATA := $(COVERAGE_DIR)/coverage.profdata
+COVERAGE_LCOV := $(COVERAGE_DIR)/coverage.lcov
+CI_COVERAGE_LCOV ?= $(CI_DIR)/coverage.lcov
+# Regex of source paths excluded from coverage reports (bundled submodules,
+# external headers, test files, hardware-bound TUs). Projects refine this
+# before including Makefile.common.
+STD_COVERAGE_IGNORE ?= 'googletest|/submodules/'
+# Optional gate: when set (e.g. 80), coverage-export fails when line or branch
+# coverage of the instrumented test binaries drops below this percentage.
+STD_COVERAGE_MIN_PERCENT ?=
+
+ifeq ($(WITH_COVERAGE),1)
+TEST_CXXFLAGS += $(COVERAGE_CXXFLAGS)
+TEST_LINK_COMMON += $(COVERAGE_LDFLAGS)
+endif
+
+ifneq ($(strip $(TEST_IDS)),)
+STD_TEST_BINARIES := $(foreach id,$(TEST_IDS),$(TEST_$(id)_RELEASE_FILE) $(TEST_$(id)_DEBUG_FILE))
+
+.PHONY: coverage coverage-export
+coverage: test-release coverage-export
+
+coverage-export:
+ifeq ($(WITH_COVERAGE),1)
+ifneq ($(shell command -v $(LLVM_COV) 2>/dev/null),)
+	@mkdir -p -- "$(COVERAGE_DIR)"
+	@if ls "$(OUT_DIR)"/default-*.profraw >/dev/null 2>&1; then \
+		"$(LLVM_PROFDATA)" merge -sparse "$(OUT_DIR)"/default-*.profraw -o "$(COVERAGE_PROFDATA)"; \
+		"$(LLVM_COV)" report $(STD_TEST_BINARIES) -instr-profile="$(COVERAGE_PROFDATA)" \
+			-ignore-filename-regex='$(STD_COVERAGE_IGNORE)' -show-branch-summary; \
+		"$(LLVM_COV)" export $(STD_TEST_BINARIES) -instr-profile="$(COVERAGE_PROFDATA)" \
+			-ignore-filename-regex='$(STD_COVERAGE_IGNORE)' -format=lcov > "$(COVERAGE_LCOV)"; \
+		if [ -n "$(strip $(STD_COVERAGE_MIN_PERCENT))" ]; then \
+			"$(LLVM_COV)" export $(STD_TEST_BINARIES) -instr-profile="$(COVERAGE_PROFDATA)" \
+				-ignore-filename-regex='$(STD_COVERAGE_IGNORE)' -summary-only > "$(COVERAGE_DIR)/coverage.json"; \
+			python3 -c "import json,sys; d=json.load(open('$(COVERAGE_DIR)/coverage.json'))['data'][0]['totals']; l=d['lines']['percent']; b=d['branches']['percent']; print(f'line coverage {l:.2f}%, branch coverage {b:.2f}% (minimum $(STD_COVERAGE_MIN_PERCENT)%)'); sys.exit(0 if l >= $(STD_COVERAGE_MIN_PERCENT) and b >= $(STD_COVERAGE_MIN_PERCENT) else 1)"; \
+		fi; \
+	else \
+		printf 'No coverage profiles under %s; did the instrumented tests run?\n' "$(OUT_DIR)"; \
+	fi
+else
+	@printf 'llvm-profdata/llvm-cov not found; skipping coverage report\n'
+endif
+endif
+endif
+
 clean:
 	rm -rf -- "$(OUT_DIR)"
 endif
@@ -598,6 +661,17 @@ endif
 ifneq ($(strip $(CI_TEST_TARGET)),)
 ifeq ($(WITH_GTEST),1)
 	@printf 'JUnit report: %s\n' "$(abspath $(CI_JUNIT_XML))"
+endif
+ifeq ($(WITH_COVERAGE),1)
+	$(MAKE) --no-print-directory coverage-export
+	@if test -f "$(COVERAGE_LCOV)"; then \
+		mkdir -p -- "$(CI_DIR)"; \
+		awk -F '[:,]' '/^DA:/ { printf "DA:%s,%d\n", $$2, ($$3 > 0 ? 1 : 0); next; } { print; }' \
+			"$(COVERAGE_LCOV)" > "$(CI_COVERAGE_LCOV)"; \
+		printf 'LCOV report: %s\n' "$(abspath $(CI_COVERAGE_LCOV))"; \
+	else \
+		printf 'No LCOV report produced; Jenkins coverage dashboard will stay empty\n'; \
+	fi
 endif
 endif
 	@printf 'RPM artifacts: %s\n' "$(abspath $(CI_RPM_DIR))"

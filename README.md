@@ -58,10 +58,16 @@ driver and passed on the make command line.
   `GTEST_SOURCE_DIR` points at it, so projects need no googletest submodule of
   their own (clone with `--recursive`); override `GTEST_SOURCE_DIR` to use a
   different copy.
-- LLVM source-based coverage: `LLVM_PROFILE_FILE` defaults to
-  `$(OUT_DIR)/default.profraw`, so instrumented binaries keep their
-  `default.profraw` inside the git-ignored build tree instead of the project
-  root.
+- LLVM source-based coverage, on by default when the profile has tests
+  (`WITH_COVERAGE=0` opts out): test binaries are built with
+  `-fprofile-instr-generate -fcoverage-mapping`, profiles land in `$(OUT_DIR)`
+  via `LLVM_PROFILE_FILE` (`default-<pid>.profraw`, git-ignored build tree).
+  `make coverage` runs the release tests and prints a line+branch report and
+  an LCOV export; `make ci` also writes `gen/jenkins/coverage.lcov`
+  (DA counts normalized to 0/1), which std-jenkins-lib's `runCxxMatrix`
+  publishes to the Jenkins dashboard — no per-project wiring needed.
+  `STD_COVERAGE_IGNORE` (regex, extend before the include) scopes the report;
+  `STD_COVERAGE_MIN_PERCENT` (e.g. 80) turns the report into a CI gate.
 - `WITH_ASAN=1` (default): debug builds are AddressSanitizer-instrumented via
   `DEBUG_ASAN_CXXFLAGS`/`DEBUG_ASAN_LDFLAGS` (`ASAN_CXXFLAGS`/`ASAN_LDFLAGS`
   overridable before the include). Because ASan binaries produce false
