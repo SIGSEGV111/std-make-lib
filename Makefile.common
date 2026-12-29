@@ -28,6 +28,7 @@ GTEST_DIR ?= $(OUT_DIR)/gtest
 CI_DIR ?= $(GEN_DIR)/jenkins
 CI_RPM_DIR ?= $(CI_DIR)/rpm
 CI_JUNIT_XML ?= $(CI_DIR)/junit.xml
+CI_COVERAGE_LCOV ?= $(CI_DIR)/coverage.lcov
 RPM_OUT_DIR ?= .
 KEYID ?= BE5096C665CA4595AF11DAB010CD9FF74E4565ED
 
@@ -542,7 +543,6 @@ LLVM_COV ?= llvm-cov
 COVERAGE_DIR ?= $(OUT_DIR)/coverage
 COVERAGE_PROFDATA := $(COVERAGE_DIR)/coverage.profdata
 COVERAGE_LCOV := $(COVERAGE_DIR)/coverage.lcov
-CI_COVERAGE_LCOV ?= $(CI_DIR)/coverage.lcov
 # Regex of source paths excluded from coverage reports (bundled submodules,
 # external headers such as the bootstrapped el1 RPM headers at
 # gen/el1-rpm/usr/include/el1, test files, hardware-bound TUs). Bare regex
@@ -674,7 +674,12 @@ ifeq ($(WITH_GTEST),1)
 	@printf 'JUnit report: %s\n' "$(abspath $(CI_JUNIT_XML))"
 endif
 ifeq ($(WITH_COVERAGE),1)
+# The coverage-export rule only exists for profiles with TEST_IDS (cxx-apps).
+# Custom-profile projects (e.g. infraweave) run their own coverage step as
+# part of their test target; for them just pick up the LCOV they produced.
+ifneq ($(strip $(TEST_IDS)),)
 	$(MAKE) --no-print-directory coverage-export $(CI_EL1_ARGS)
+endif
 	@if test -f "$(COVERAGE_LCOV)"; then \
 		mkdir -p -- "$(CI_DIR)"; \
 		awk -F '[:,]' '/^DA:/ { printf "DA:%s,%d\n", $$2, ($$3 > 0 ? 1 : 0); next; } { print; }' \
