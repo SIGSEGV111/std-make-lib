@@ -642,6 +642,15 @@ CI_TEST_TARGET ?= $(if $(strip $(TEST_IDS)),test,)
 CI_TEST_MAKE_ARGS ?= $(if $(filter 1,$(WITH_GTEST)),TEST_JUNIT_XML="$(abspath $(CI_JUNIT_XML))",)
 CI_RPM_ARTIFACTS ?= $(RPM_ARTIFACTS)
 
+# When el1 is bootstrapped (ci/prepare-el1-dirs), every sub-make must be told
+# where the prepared el1 headers/library live; otherwise the el1 version
+# detection falls back to pkg-config and fails on agents without el1-devel.
+ifneq ($(EL1_BOOTSTRAP_ENABLED),)
+CI_EL1_ARGS := EL1_RPM_DIR= EL1_INCLUDE_DIR="$(EL1_PREPARED_INCLUDE_DIR)" EL1_LIB_DIR="$(EL1_PREPARED_LIB_DIR)"
+else
+CI_EL1_ARGS :=
+endif
+
 ifeq ($(CI_ENABLE),1)
 .PHONY: ci
 ci:
@@ -650,9 +659,9 @@ ci:
 ifneq ($(EL1_BOOTSTRAP_ENABLED),)
 	$(MAKE) --no-print-directory prepare-el1-dirs
 ifneq ($(strip $(CI_TEST_TARGET)),)
-	$(MAKE) --no-print-directory $(CI_TEST_TARGET) EL1_RPM_DIR= EL1_INCLUDE_DIR="$(EL1_PREPARED_INCLUDE_DIR)" EL1_LIB_DIR="$(EL1_PREPARED_LIB_DIR)" $(CI_TEST_MAKE_ARGS)
+	$(MAKE) --no-print-directory $(CI_TEST_TARGET) $(CI_EL1_ARGS) $(CI_TEST_MAKE_ARGS)
 endif
-	$(MAKE) --no-print-directory rpm EL1_RPM_DIR= EL1_INCLUDE_DIR="$(EL1_PREPARED_INCLUDE_DIR)" EL1_LIB_DIR="$(EL1_PREPARED_LIB_DIR)"
+	$(MAKE) --no-print-directory rpm $(CI_EL1_ARGS)
 else
 ifneq ($(strip $(CI_TEST_TARGET)),)
 	$(MAKE) --no-print-directory $(CI_TEST_TARGET) $(CI_TEST_MAKE_ARGS)
@@ -665,7 +674,7 @@ ifeq ($(WITH_GTEST),1)
 	@printf 'JUnit report: %s\n' "$(abspath $(CI_JUNIT_XML))"
 endif
 ifeq ($(WITH_COVERAGE),1)
-	$(MAKE) --no-print-directory coverage-export
+	$(MAKE) --no-print-directory coverage-export $(CI_EL1_ARGS)
 	@if test -f "$(COVERAGE_LCOV)"; then \
 		mkdir -p -- "$(CI_DIR)"; \
 		awk -F '[:,]' '/^DA:/ { printf "DA:%s,%d\n", $$2, ($$3 > 0 ? 1 : 0); next; } { print; }' \
